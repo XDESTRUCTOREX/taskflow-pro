@@ -13,6 +13,7 @@ import { User } from '../users/entities/user.entity';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { Task } from './entities/task.entity';
 import { TaskStatus } from '../common/enums/task-status.enum';
+import { TasksGateway } from './tasks.gateway';
 
 @Injectable()
 export class TasksService {
@@ -20,6 +21,7 @@ export class TasksService {
     @InjectRepository(Task) private readonly tasksRepo: Repository<Task>,
     @InjectRepository(Project) private readonly projectsRepo: Repository<Project>,
     @InjectRepository(User) private readonly usersRepo: Repository<User>,
+    private readonly tasksGateway: TasksGateway,
   ) {}
 
   /** Crea una tarea (solo GERENTE, validado en el controlador). */
@@ -34,7 +36,11 @@ export class TasksService {
       assignedToId: dto.assignedToId ?? null,
       status: TaskStatus.PENDIENTE,
     });
-    return this.tasksRepo.save(task);
+    const savedTask = await this.tasksRepo.save(task);
+    if (savedTask.assignedToId !== null) {
+      this.tasksGateway.emitTaskAssigned(savedTask.assignedToId, savedTask);
+    }
+    return savedTask;
   }
 
   async findByProject(projectId: number): Promise<Task[]> {
@@ -57,7 +63,9 @@ export class TasksService {
     const task = await this.findOne(id);
     await this.assertIsDeveloper(assignedToId);
     task.assignedToId = assignedToId;
-    return this.tasksRepo.save(task);
+    const savedTask = await this.tasksRepo.save(task);
+    this.tasksGateway.emitTaskAssigned(assignedToId, savedTask);
+    return savedTask;
   }
 
   /**
@@ -71,8 +79,13 @@ export class TasksService {
       throw new ForbiddenException('Solo el usuario asignado a la tarea puede actualizar su estado');
     }
 
+    const statusChanged = task.status !== status;
     task.status = status;
-    return this.tasksRepo.save(task);
+    const savedTask = await this.tasksRepo.save(task);
+    if (statusChanged) {
+      this.tasksGateway.emitTaskStatusUpdated(user.id, savedTask);
+    }
+    return savedTask;
   }
 
   /** La autorización (solo ADMIN) se aplica en el controlador. */

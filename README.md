@@ -24,6 +24,38 @@ npm run start:dev
 - API: <http://localhost:3000>
 - Swagger: <http://localhost:3000/api/docs>
 
+### Tiempo real y límites de peticiones
+
+- El Gateway Socket.IO se conecta en `http://localhost:3000` y requiere un JWT vigente.
+  En el handshake envía `auth: { token: access_token }` (también se acepta
+  `Authorization: Bearer <access_token>`). Cada cliente autenticado se une únicamente
+  a su sala privada `user_<id>`.
+- `taskAssigned` se emite al crear o asignar una tarea; `taskStatusUpdated`, al cambiar
+  el estado. Ambos eventos contienen la tarea guardada.
+- La API limita por defecto a 100 peticiones por minuto; `POST /auth/login` permite
+  como máximo 5 peticiones por minuto por dirección IP.
+
+Ejemplo mínimo con el paquete `socket.io-client`:
+
+```javascript
+import { io } from 'socket.io-client';
+
+const socket = io('http://localhost:3000', {
+  auth: { token: '<access_token>' },
+});
+socket.on('connect', () => console.log('Conectado', socket.id));
+socket.on('taskAssigned', (task) => console.log('Tarea asignada', task));
+socket.on('taskStatusUpdated', (task) => console.log('Estado actualizado', task));
+socket.on('disconnect', (reason) => console.log('Desconectado', reason));
+```
+
+Inicia sesión con `POST /auth/login` y usa el `access_token` en el ejemplo. Para probar
+los eventos, conecta el usuario desarrollador asignado a una tarea, y después usa las
+rutas REST `PATCH /tasks/:id/assign` o `PATCH /tasks/:id/status` con el usuario autorizado.
+Para comprobar el límite, envía seis peticiones consecutivas a `POST /auth/login` dentro
+de un minuto: la sexta debe responder `429 Too Many Requests`. Para ver el límite general,
+realiza más de 100 peticiones dentro del mismo minuto a una ruta API.
+
 ### Probar en Swagger
 1. `POST /auth/login` con el ADMIN del seed (`SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`).
 2. Copia el `access_token`, pulsa **Authorize** (candado) y pégalo.

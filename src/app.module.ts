@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
 import { databaseConfig } from './config/database.config';
@@ -12,6 +14,8 @@ import { UsersModule } from './users/users.module';
     // Carga el .env y lo expone en toda la aplicación.
     ConfigModule.forRoot({ isGlobal: true }),
 
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }]),
+
     // Conexión a MySQL con los valores del .env.
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
@@ -23,5 +27,6 @@ import { UsersModule } from './users/users.module';
     ProjectsModule,
     TasksModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}
