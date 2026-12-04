@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
 import { databaseConfig } from './config/database.config';
+import { MailerModule } from './mailer/mailer.module';
 import { ProjectsModule } from './projects/projects.module';
 import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
@@ -26,6 +27,9 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     ProjectsModule,
     TasksModule,
+
+    // Correo de asignación de tareas (RF-02). Global: TasksService lo inyecta directo.
+    MailerModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

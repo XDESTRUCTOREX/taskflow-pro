@@ -6,6 +6,31 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService);
+
+  // RNF-02 — CORS: solo los orígenes de CORS_ORIGINS pueden consumir la API,
+  // y únicamente con los métodos HTTP declarados en CORS_METHODS.
+  const corsOrigins = (config.get<string>('CORS_ORIGINS') ?? 'http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  const corsMethods = (config.get<string>('CORS_METHODS') ?? 'GET,POST,PATCH,DELETE')
+    .split(',')
+    .map((method) => method.trim().toUpperCase())
+    .filter(Boolean);
+
+  app.enableCors({
+    origin: corsOrigins,
+    methods: corsMethods,
+    // El frontend envía el JWT en el header Authorization.
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    // Expone el header para que el frontend pueda leerlo si lo necesita.
+    exposedHeaders: ['Content-Disposition'],
+    // Sin cookies/sesiones: la autenticación es por Bearer token.
+    credentials: false,
+    // Respuestas preflight cacheadas 10 minutos para reducir opciones OPTIONS.
+    maxAge: 600,
+  });
 
   // Validación global de DTOs (class-validator + class-transformer).
   app.useGlobalPipes(
@@ -34,9 +59,11 @@ async function bootstrap() {
     swaggerOptions: { persistAuthorization: true },
   });
 
-  const port = Number(app.get(ConfigService).get('PORT', 3000));
+  const port = Number(config.get('PORT', 3000));
   await app.listen(port);
   console.log(`TaskFlow Pro corriendo en http://localhost:${port}`);
+  console.log(`CORS activo. Orígenes permitidos: ${corsOrigins.join(', ')}`);
+  console.log(`Métodos HTTP permitidos: ${corsMethods.join(', ')}`);
   console.log(`Swagger disponible en http://localhost:${port}/api/docs`);
 }
 bootstrap();
