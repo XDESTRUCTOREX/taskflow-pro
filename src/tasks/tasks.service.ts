@@ -13,6 +13,7 @@ import { User } from '../users/entities/user.entity';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { Task } from './entities/task.entity';
 import { TaskStatus } from '../common/enums/task-status.enum';
+import { MailerService } from '../mailer/mailer.service';
 import { TasksGateway } from './tasks.gateway';
 
 @Injectable()
@@ -22,10 +23,11 @@ export class TasksService {
     @InjectRepository(Project) private readonly projectsRepo: Repository<Project>,
     @InjectRepository(User) private readonly usersRepo: Repository<User>,
     private readonly tasksGateway: TasksGateway,
+    private readonly mailerService: MailerService,
   ) {}
 
   /** Crea una tarea (solo GERENTE, validado en el controlador). */
-  async create(dto: CreateTaskDto): Promise<Task> {
+  async create(dto: CreateTaskDto, assignedBy: AuthenticatedUser): Promise<Task> {
     await this.assertProjectExists(dto.projectId);
     if (dto.assignedToId !== undefined) await this.assertIsDeveloper(dto.assignedToId);
 
@@ -39,6 +41,7 @@ export class TasksService {
     const savedTask = await this.tasksRepo.save(task);
     if (savedTask.assignedToId !== null) {
       this.tasksGateway.emitTaskAssigned(savedTask.assignedToId, savedTask);
+      await this.notifyAssignmentByEmail(savedTask, assignedBy);
     }
     return savedTask;
   }
@@ -59,12 +62,13 @@ export class TasksService {
   }
 
   /** Asigna (o reasigna) la tarea a un DESARROLLADOR (solo GERENTE, validado en el controlador). */
-  async assign(id: number, assignedToId: number): Promise<Task> {
+  async assign(id: number, assignedToId: number, assignedBy: AuthenticatedUser): Promise<Task> {
     const task = await this.findOne(id);
     await this.assertIsDeveloper(assignedToId);
     task.assignedToId = assignedToId;
     const savedTask = await this.tasksRepo.save(task);
     this.tasksGateway.emitTaskAssigned(assignedToId, savedTask);
+    await this.notifyAssignmentByEmail(savedTask, assignedBy);
     return savedTask;
   }
 
@@ -96,6 +100,31 @@ export class TasksService {
   }
 
   // ---------- helpers ----------
+
+  /**
+   * Envía el correo de asignación (RF-02) al DESARROLLADOR de la tarea.
+   * Se llama después de guardar: un fallo del SMTP no debe revertir la asignación
+   * (MailerService captura el error y solo lo registra en el log).
+   */
+  private async notifyAssignmentByEmail(task: Task, assignedBy: AuthenticatedUser): Promise<void> {
+    const [developer, project] = await Promise.all([
+      this.usersRepo.findOne({ where: { id: task.assignedToId! } }),
+      this.projectsRepo.findOne({ where: { id: task.projectId } }),
+    ]);
+    if (!developer || !project) return; // no debería ocurrir: ambos ya se validaron
+
+    await this.mailerService.sendTaskAssignment({
+      to: developer.email,
+      task: {
+        id: task.id,
+        title: task.title,
+        description: task.description,
+        status: task.status,
+      },
+      projectName: project.name,
+      assignedBy: { email: assignedBy.email },
+    });
+  }
 
   private async assertProjectExists(projectId: number) {
     if (!(await this.projectsRepo.exist({ where: { id: projectId } }))) {

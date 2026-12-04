@@ -56,6 +56,65 @@ Para comprobar el límite, envía seis peticiones consecutivas a `POST /auth/log
 de un minuto: la sexta debe responder `429 Too Many Requests`. Para ver el límite general,
 realiza más de 100 peticiones dentro del mismo minuto a una ruta API.
 
+### Correo de asignación de tareas (RF-02)
+
+Cuando un GERENTE crea una tarea ya asignada (`POST /tasks` con `assignedToId`) o la asigna
+después (`PATCH /tasks/:id/assign`), el DESARROLLADOR recibe un correo HTML con los datos
+de la tarea (título, proyecto, estado, descripción y gerente que la asignó). El envío usa
+**Nodemailer** y se configura en el `.env`:
+
+```dotenv
+FRONTEND_URL=http://localhost:5173   # destino del botón "Ver tarea"
+MAIL_HOST=smtp.gmail.com             # vacío = envío deshabilitado (solo log)
+MAIL_PORT=587
+MAIL_USER=tu_usuario
+MAIL_PASSWORD=tu_password_de_aplicacion
+MAIL_FROM="TaskFlow Pro" <no-reply@taskflow.com>
+```
+
+Para pruebas locales sin cuenta SMTP real, levanta un servidor de correo de prueba con
+`npx tsx src/mailer/preview/ethereal-preview.ts` o usa [Ethereal Email](https://ethereal.email):
+crea una cuenta, copia sus credenciales al `.env` y revisa la bandeja generada.
+
+Notas de diseño:
+
+- El correo se envía **después** de guardar la asignación; si el SMTP falla, el error se
+  registra en el log pero la asignación NO se revierte (la notificación es "best effort").
+- Restricción del proyecto: el correo se usa **solo** para asignación de tareas; no sirve
+  para recuperar contraseñas ni envía códigos OTP.
+- La plantilla (`src/mailer/templates/task-assignment.template.ts`) usa tablas anidadas y
+  estilos inline para renderizar bien en Gmail, Outlook y webmails, con diseño moderno
+  y sobrio: tarjeta blanca de 600 px, cabecera azul marino y botón de acceso directo.
+
+### CORS (RNF-02)
+
+`main.ts` llama a `app.enableCors()` con orígenes y métodos restringidos por variables de
+entorno, de modo que solo los dominios autorizados pueden consumir la API desde un navegador:
+
+```dotenv
+CORS_ORIGINS=http://localhost:5173,https://app.tudominio.com   # separados por coma
+CORS_METHODS=GET,POST,PATCH,DELETE
+```
+
+- `credentials: false` porque la autenticación es por `Authorization: Bearer`, sin cookies.
+- Solo se aceptan los headers `Content-Type` y `Authorization`.
+- Las respuestas preflight (`OPTIONS`) se cachean 10 minutos (`maxAge: 600`).
+- Un origen no listado recibe el bloqueo estándar del navegador (sin `Access-Control-Allow-Origin`).
+
+Puedes verificarlo con:
+
+```bash
+# Origen permitido → respuesta con Access-Control-Allow-Origin
+curl -i -X OPTIONS http://localhost:3000/auth/login \
+  -H "Origin: http://localhost:5173" \
+  -H "Access-Control-Request-Method: POST"
+
+# Origen no permitido → sin el header Access-Control-Allow-Origin
+curl -i -X OPTIONS http://localhost:3000/auth/login \
+  -H "Origin: http://evil.example.com" \
+  -H "Access-Control-Request-Method: POST"
+```
+
 ### Probar en Swagger
 1. `POST /auth/login` con el ADMIN del seed (`SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`).
 2. Copia el `access_token`, pulsa **Authorize** (candado) y pégalo.
@@ -99,6 +158,10 @@ User (1) ──< Task      (Task.assignedToId → User, null)   onDelete: SET NU
 - **Token:** la estrategia JWT consulta la BD en cada petición, así que un usuario eliminado pierde acceso
   y el rol siempre es el vigente.
 - **Validación global:** `whitelist` + `forbidNonWhitelisted` rechazan campos no declarados en los DTOs.
+- **Correo de asignación (RF-02):** el módulo `MailerModule` es global y el envío es "best effort":
+  si el SMTP falla solo se registra en el log, la asignación de la tarea nunca se revierte.
+- **CORS (RNF-02):** orígenes y métodos se definen por `.env` (`CORS_ORIGINS`, `CORS_METHODS`);
+  no se permiten cookies (`credentials: false`) porque la autenticación es por Bearer token.
 
 ## Estructura
 
@@ -110,7 +173,8 @@ src/
 ├── auth/          controller · service · JwtStrategy · DTOs
 ├── users/         entity · controller · service · DTOs
 ├── projects/      entity · controller · service · DTOs
-├── tasks/         entity · controller · service · DTOs
+├── tasks/         entity · controller · service · gateway · DTOs
+├── mailer/        MailerService (Nodemailer, RF-02) · plantilla HTML · vista previa
 └── database/      seed.ts
 ```
 

@@ -31,8 +31,8 @@ export class TasksController {
   @Post()
   @Roles(Role.GERENTE)
   @ApiOperation({ summary: 'Crear tarea (solo GERENTE)' })
-  create(@Body() dto: CreateTaskDto) {
-    return this.tasksService.create(dto);
+  create(@Body() dto: CreateTaskDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.tasksService.create(dto, user);
   }
 
   @Get('project/:projectId')
@@ -44,8 +44,12 @@ export class TasksController {
   @Patch(':id/assign')
   @Roles(Role.GERENTE)
   @ApiOperation({ summary: 'Asignar tarea a un desarrollador (solo GERENTE)' })
-  assign(@Param('id', ParseIntPipe) id: number, @Body() dto: AssignTaskDto) {
-    return this.tasksService.assign(id, dto.assignedToId);
+  assign(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: AssignTaskDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.tasksService.assign(id, dto.assignedToId, user);
   }
 
   @Patch(':id/status')
